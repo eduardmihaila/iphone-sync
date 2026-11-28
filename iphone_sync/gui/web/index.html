@@ -1,0 +1,1204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>iPhone Sync</title>
+<style>
+  /* Source on top (the phone), the camera roll in the middle, the destination at the bottom (this PC).
+     Controls stay ink-coloured; colour is kept for what happened to each photo. */
+  :root {
+    --bg: #F1F2F4;
+    --sheet: #FFFFFF;
+    --ink: #0F1216;
+    --ink-2: #2B3038;
+    --muted: #69717C;
+    --faint: #9AA2AC;
+    --line: #E1E4E8;
+    --line-2: #CDD2D8;
+    --pending: #DADEE3;
+    --safe: #1C8A57;
+    --safe-old: #A8CFB9;
+    --dup: #7F9D8F;
+    --copy: #3A55E8;
+    --amber: #C4860F;
+    --red: #C63E2B;
+    --on-ink: #FFFFFF;
+    --hover: rgba(15, 18, 22, .06);
+    --shadow: 0 18px 50px rgba(15, 18, 22, .18);
+    --r: 10px;
+    --r-s: 7px;
+    --pad: clamp(14px, 2vw, 26px);
+    font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+    font-size: 14px;
+    line-height: 1.4;
+    color: var(--ink);
+    background: var(--bg);
+    font-variant-numeric: tabular-nums;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0E1013; --sheet: #16191D; --ink: #ECEEF1; --ink-2: #C9CED5; --muted: #8D96A1; --faint: #646C76;
+      --line: #252A30; --line-2: #343A42; --pending: #2A2F36; --safe: #2FA56C; --safe-old: #2E5A44; --dup: #4F6B5E;
+      --copy: #6B82FF; --amber: #D99A22; --red: #E0604C; --on-ink: #0E1013; --hover: rgba(236, 238, 241, .07);
+      --shadow: 0 18px 50px rgba(0, 0, 0, .5);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: grid; grid-template-rows: auto 1fr auto auto; grid-template-columns: minmax(0, 1fr); overflow: hidden;
+    background: var(--bg);
+  }
+  [hidden] { display: none !important; }
+  button, select, input { font: inherit; color: inherit; }
+  button {
+    cursor: pointer; border: 1px solid var(--line-2); background: transparent;
+    border-radius: 999px; padding: 7px 15px; white-space: nowrap;
+  }
+  button:hover:not(:disabled) { background: var(--hover); }
+  button:disabled { opacity: .4; cursor: default; }
+  :focus-visible { outline: 2px solid var(--copy); outline-offset: 2px; }
+  .primary { background: var(--ink); border-color: var(--ink); color: var(--on-ink); font-weight: 600; }
+  .primary:hover:not(:disabled) { background: var(--ink-2); border-color: var(--ink-2); }
+  .quiet { border-color: transparent; color: var(--muted); }
+  .quiet:hover:not(:disabled) { color: var(--ink); }
+  .danger { border-color: var(--red); color: var(--red); font-weight: 600; }
+  .icon { border: none; padding: 7px; border-radius: 50%; display: grid; place-items: center; color: var(--muted); }
+  .icon:hover:not(:disabled) { color: var(--ink); }
+  .icon svg { width: 20px; height: 20px; }
+  .num { font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; letter-spacing: -.02em; }
+
+  /* ---------- source: the phone ---------- */
+  .source {
+    display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+    padding: 14px var(--pad); border-bottom: 1px solid var(--line);
+  }
+  .phone { display: flex; align-items: center; gap: 13px; min-width: 0; flex: 1 1 320px; }
+  .handset { width: 26px; height: 42px; flex: none; color: var(--line-2); position: relative; }
+  .handset svg { width: 100%; height: 100%; }
+  .handset .lamp {
+    position: absolute; right: -3px; top: -3px; width: 10px; height: 10px; border-radius: 50%;
+    background: var(--faint); border: 2px solid var(--bg);
+  }
+  .source[data-state="ready"] .handset { color: var(--ink); }
+  .source[data-state="ready"] .lamp { background: var(--safe); }
+  .source[data-state="waiting"] .lamp { background: var(--amber); animation: blink 1.4s ease-in-out infinite; }
+  @keyframes blink { 50% { opacity: .25; } }
+  .phone-text { min-width: 0; }
+  .dev-title { font-size: 17px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dev-pick {
+    font-size: 17px; font-weight: 600; border: none; background: transparent; padding: 0 22px 0 0; margin: 0;
+    max-width: 100%; field-sizing: content; cursor: pointer; appearance: none; -webkit-appearance: none;
+    background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+    background-position: calc(100% - 9px) 55%, calc(100% - 4px) 55%; background-size: 5px 5px; background-repeat: no-repeat;
+  }
+  .dev-pick option { background: var(--sheet); color: var(--ink); font-weight: 400; }
+  .source.multi .dev-title { display: none; }
+  .dev-sub { color: var(--muted); margin-top: 1px; overflow: hidden; text-overflow: ellipsis; }
+  .source[data-state="waiting"] .dev-sub { color: var(--ink); }
+  .source-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+  body[data-view="gallery"] #allBtn, body[data-view="gallery"] #chooseBtn { display: none; }
+  body[data-run="on"] #allBtn, body[data-run="on"] #chooseBtn { display: none; }
+  .back { display: none; }
+  body[data-view="gallery"] .back { display: inline-flex; align-items: center; gap: 6px; }
+  .back svg { width: 15px; height: 15px; }
+
+  /* ---------- middle: camera roll ---------- */
+  .middle { min-height: 0; min-width: 0; display: flex; position: relative; }
+  .content { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 14px var(--pad) 0; }
+  .heading { display: flex; align-items: baseline; gap: 10px; min-height: 26px; margin-bottom: 10px; flex-wrap: wrap; }
+  .heading h1 { font-size: 15px; font-weight: 600; margin: 0; }
+  .heading h1 span, .heading .soft { color: var(--muted); font-weight: 400; }
+  .sheet {
+    flex: 1; min-height: 0; min-width: 0; position: relative; overflow: auto;
+    background: var(--sheet); border-radius: var(--r) var(--r) 0 0; padding: 18px;
+    border: 1px solid var(--line); border-bottom: none;
+  }
+  canvas { display: block; }
+  .empty { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; padding: 30px; gap: 8px; }
+  .empty .strip { display: flex; gap: 5px; justify-content: center; margin-bottom: 16px; }
+  .empty .strip i { width: 15px; height: 15px; border-radius: 3px; background: var(--pending); }
+  .empty .strip i.s { background: var(--safe); }
+  .empty .strip i.c { background: var(--copy); }
+  .empty .big { font-size: 20px; font-weight: 600; max-width: 28ch; margin: 0 auto; line-height: 1.3; }
+  .empty p { color: var(--muted); max-width: 50ch; margin: 0 auto; line-height: 1.55; }
+  .tip {
+    position: fixed; pointer-events: none; z-index: 20; display: none;
+    background: var(--ink); color: var(--on-ink); border-radius: 7px; padding: 7px 10px; font-size: 12.5px; line-height: 1.45; white-space: nowrap;
+  }
+
+  /* gallery */
+  .gallery-view { display: none; flex: 1; min-height: 0; flex-direction: column; }
+  body[data-view="gallery"] .gallery-view { display: flex; }
+  body[data-view="gallery"] .roll-view { display: none; }
+  .roll-view { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-bottom: 10px; }
+  .seg { display: inline-flex; border: 1px solid var(--line-2); border-radius: 999px; padding: 2px; }
+  .seg button { border: none; padding: 5px 13px; }
+  .seg button[aria-pressed="true"] { background: var(--ink); color: var(--on-ink); }
+  .toolbar select, .toolbar input[type=date] {
+    border: 1px solid var(--line-2); border-radius: 999px; background: var(--sheet); padding: 6px 12px; max-width: 220px;
+  }
+  .dates { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+  .chip { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line-2); border-radius: 999px; padding: 5px 12px 5px 9px; cursor: pointer; user-select: none; }
+  .chip input { margin: 0; accent-color: var(--ink); }
+  .chip:has(input:checked) { border-color: var(--ink); }
+  .chip:has(input:disabled) { opacity: .45; cursor: default; }
+  .gallery { flex: 1; min-height: 0; overflow: auto; background: var(--sheet); border: 1px solid var(--line); border-bottom: none; border-radius: var(--r) var(--r) 0 0; padding: 0 16px 16px; }
+  .month { content-visibility: auto; contain-intrinsic-size: auto 480px; }
+  .month-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: baseline; gap: 10px; padding: 14px 2px 10px; background: var(--sheet); }
+  .month-head h3 { margin: 0; font-size: 15px; font-weight: 600; }
+  .month-head .count { color: var(--muted); }
+  .link { border: none; padding: 2px 6px; color: var(--copy); margin-left: auto; border-radius: 6px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(clamp(92px, 11vw, 150px), 1fr)); gap: 3px; }
+  .tile { position: relative; aspect-ratio: 1; border-radius: 4px; overflow: hidden; padding: 0; border: none; background: var(--pending); cursor: pointer; display: block; width: 100%; }
+  .tile:hover:not(:disabled) { background: var(--pending); }
+  .tile img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; transition: opacity .2s, transform .12s; }
+  .tile img.ok { opacity: 1; }
+  .tile .chk { position: absolute; top: 7px; left: 7px; width: 22px; height: 22px; border-radius: 50%; border: 2px solid rgba(255,255,255,.95); background: rgba(15,18,22,.2); display: grid; place-items: center; }
+  .tile .chk svg { width: 13px; height: 13px; opacity: 0; }
+  .tile[aria-pressed="true"] .chk { background: var(--copy); }
+  .tile[aria-pressed="true"] .chk svg { opacity: 1; }
+  .tile[aria-pressed="true"]::before { content: ""; position: absolute; inset: 0; border: 3px solid var(--copy); border-radius: 4px; z-index: 1; pointer-events: none; }
+  .tile[aria-pressed="true"] img { transform: scale(.93); border-radius: 3px; }
+  .badges { position: absolute; left: 7px; right: 7px; bottom: 6px; display: flex; gap: 6px; align-items: center; color: #fff; font-size: 11.5px; font-weight: 600; text-shadow: 0 1px 3px rgba(0,0,0,.55); }
+  .badges svg { width: 13px; height: 13px; filter: drop-shadow(0 1px 2px rgba(0,0,0,.5)); }
+  .badges .dur { margin-left: auto; }
+  .pill { position: absolute; top: 7px; right: 7px; z-index: 1; font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 10px; background: rgba(255,255,255,.92); color: #0F1216; }
+  .tile.onpc { cursor: default; }
+  .tile.onpc img.ok { opacity: .4; }
+  .tile.onpc .chk, .tile.icloud .chk { display: none; }
+  .tile.icloud { cursor: default; box-shadow: inset 0 0 0 2px var(--amber); }
+  .tile.icloud .pill { background: var(--amber); color: #fff; }
+  .tile.deleted img.ok { filter: grayscale(.8); opacity: .7; }
+  .tile.deleted .pill { background: var(--red); color: #fff; }
+  .empty-note { padding: 60px 20px; text-align: center; color: var(--muted); }
+
+  /* ---------- details drawer ---------- */
+  .drawer {
+    width: 300px; flex: none; min-height: 0; display: flex; flex-direction: column;
+    border-left: 1px solid var(--line); background: var(--bg); margin-left: var(--pad);
+  }
+  body:not([data-drawer="open"]) .drawer { display: none; }
+  .drawer-head { display: flex; align-items: center; padding: 12px 10px 4px 18px; }
+  .drawer-head h2 { font-size: 13px; font-weight: 600; margin: 0; color: var(--muted); }
+  .drawer-head .icon { margin-left: auto; }
+  .counts { list-style: none; margin: 0; padding: 4px 18px 10px; }
+  .counts li { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+  .counts .sw { width: 11px; height: 11px; border-radius: 3px; flex: none; }
+  .counts .n { margin-left: auto; font-weight: 600; }
+  .counts li.zero { color: var(--muted); }
+  .counts li.zero .n { font-weight: 400; }
+  .channels { display: grid; gap: 9px; padding: 4px 18px 12px; }
+  .channels:empty { display: none; }
+  .ch { font-size: 12.5px; }
+  .ch .row { display: flex; justify-content: space-between; gap: 8px; }
+  .ch .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ch .size { color: var(--muted); flex: none; }
+  .ch .track { height: 2px; background: var(--pending); margin-top: 4px; overflow: hidden; }
+  .ch .track i { display: block; height: 100%; background: var(--copy); width: 0; }
+  .feed { flex: 1; min-height: 60px; overflow: auto; padding: 8px 18px 14px; font-size: 12.5px; color: var(--muted); border-top: 1px solid var(--line); }
+  .feed p { margin: 0 0 6px; line-height: 1.45; }
+  .feed p.warn { color: var(--amber); }
+  .feed p.err { color: var(--red); }
+  .feed time { color: var(--faint); margin-right: 6px; }
+
+  /* ---------- verdict ---------- */
+  .verdict {
+    display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
+    padding: 14px var(--pad); background: var(--sheet); border-top: 1px solid var(--line);
+    box-shadow: inset 4px 0 0 var(--muted);
+  }
+  .verdict[data-kind="safe"], .verdict[data-kind="partial"] { box-shadow: inset 4px 0 0 var(--safe); }
+  .verdict[data-kind="icloud_only"] { box-shadow: inset 4px 0 0 var(--amber); }
+  .verdict[data-kind="failed"], .verdict[data-kind="error"], .verdict[data-kind="incomplete"] { box-shadow: inset 4px 0 0 var(--red); }
+  .verdict .txt { flex: 1 1 420px; min-width: 0; }
+  .verdict strong { font-size: 16px; display: block; }
+  .verdict p { margin: 3px 0 0; color: var(--muted); max-width: 90ch; line-height: 1.5; }
+  .verdict .btns { display: flex; gap: 8px; }
+
+  /* ---------- destination: this PC ---------- */
+  .dock { position: relative; background: var(--sheet); border-top: 1px solid var(--line); }
+  .meter { position: absolute; left: 0; right: 0; top: -1px; height: 3px; overflow: hidden; }
+  .meter i { display: block; height: 100%; width: 0; background: var(--copy); transition: width .25s linear; }
+  .meter.done i { background: var(--safe); }
+  .dock-row { display: flex; align-items: center; gap: 12px 18px; flex-wrap: wrap; padding: 12px var(--pad); min-height: 64px; }
+  .dest {
+    display: flex; align-items: center; gap: 9px; min-width: 0; flex: 0 1 auto; max-width: 42%;
+    border: none; border-radius: var(--r-s); padding: 6px 8px; margin-left: -8px; text-align: left;
+  }
+  .dest svg { width: 20px; height: 20px; flex: none; color: var(--muted); }
+  .dest .lbl { display: block; font-size: 11.5px; color: var(--muted); }
+  .dest .path { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dest > span { min-width: 0; }
+  .dock-progress, .dock-select { display: flex; align-items: center; gap: 10px 20px; flex-wrap: wrap; margin-left: auto; min-width: 0; }
+  .pct { font-size: 34px; font-weight: 600; line-height: 1; }
+  .pct small { font-size: 16px; color: var(--muted); font-weight: 500; margin-left: 1px; }
+  .stats { display: flex; gap: 18px; margin: 0; }
+  .stats div { min-width: 64px; }
+  .stats dt { color: var(--muted); font-size: 11.5px; }
+  .stats dd { margin: 0; font-weight: 600; }
+  .bytes { color: var(--muted); }
+  .sel-count { font-size: 34px; font-weight: 600; line-height: 1; }
+  .sel-text { color: var(--muted); }
+  .sel-text b { color: var(--ink); font-weight: 600; display: block; }
+  .dock-end { display: flex; align-items: center; gap: 8px; }
+  body:not([data-view="gallery"]) .dock-select, body[data-run="on"] .dock-select { display: none; }
+  body[data-view="gallery"]:not([data-run="on"]) .dock-progress { display: none; }
+  body[data-phase="idle"] .dock-progress { display: none; }
+  body:not([data-run="on"]) #stopBtn { display: none; }
+
+  /* ---------- dialogs ---------- */
+  dialog { border: none; border-radius: 14px; padding: 22px 24px; width: min(470px, 92vw); background: var(--sheet); color: var(--ink); box-shadow: var(--shadow); }
+  dialog::backdrop { background: rgba(15, 18, 22, .4); }
+  dialog h3 { margin: 0 0 12px; font-size: 17px; }
+  dialog p { margin: 0 0 16px; line-height: 1.5; color: var(--muted); white-space: pre-line; }
+  .dlg-btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+  .field { margin-bottom: 18px; }
+  .field > label, .field > .t { display: block; font-weight: 600; margin-bottom: 6px; }
+  .hint { color: var(--muted); font-size: 12.5px; margin-top: 4px; font-weight: 400; }
+  .check { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+  .check input { margin-top: 3px; accent-color: var(--ink); }
+  .phones { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+  .phones li { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+  .phones .st { color: var(--muted); font-size: 12.5px; }
+  .phones button { margin-left: auto; padding: 4px 12px; }
+  .phones .none { color: var(--muted); }
+  .tools { display: flex; flex-wrap: wrap; gap: 8px; }
+
+  /* ---------- small windows ---------- */
+  @media (max-width: 1100px) {
+    .drawer { position: absolute; right: 0; top: 0; bottom: 0; z-index: 10; background: var(--sheet); box-shadow: var(--shadow); margin: 0; }
+  }
+  @media (max-width: 760px) {
+    html, body { height: auto; }
+    body { min-height: 100vh; overflow: auto; grid-template-rows: auto auto auto auto; }
+    .content { min-height: 0; }
+    .sheet { flex: none; height: 62vh; }
+    .gallery { flex: none; height: 70vh; }
+    .source-actions { width: 100%; margin-left: 0; }
+    .source-actions > button:not(.icon) { flex: 1; }
+    .dest { max-width: 100%; flex: 1 1 100%; }
+    .dock-progress, .dock-select { margin-left: 0; }
+    .dock { position: sticky; bottom: 0; }
+    .drawer { width: min(320px, 92vw); position: fixed; }
+    .stats { gap: 12px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .source[data-state="waiting"] .lamp { animation: none; }
+    .meter i, .tile img { transition: none; }
+  }
+</style>
+</head>
+<body data-view="progress" data-run="off" data-phase="idle" data-drawer="closed">
+
+  <header class="source" id="device" data-state="idle" aria-live="polite">
+    <div class="phone">
+      <div class="handset" aria-hidden="true">
+        <svg viewBox="0 0 26 42" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="1" width="24" height="40" rx="5"/><path d="M10 5.5h6"/></svg>
+        <span class="lamp"></span>
+      </div>
+      <div class="phone-text">
+        <div class="dev-title" id="devTitle">No iPhone connected</div>
+        <select class="dev-pick" id="devPick" hidden aria-label="Choose the iPhone to import from"></select>
+        <div class="dev-sub" id="devSub">Connect it with a cable and unlock it.</div>
+      </div>
+    </div>
+    <div class="source-actions">
+      <button class="quiet back" id="backBtn"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 3 5 8l5 5"/></svg>Camera roll</button>
+      <button id="allBtn" title="Copy everything that is not on this PC yet">Import everything new</button>
+      <button id="chooseBtn" class="primary">Choose what to import</button>
+      <button class="icon" id="detailsBtn" aria-label="Details and activity" title="Details and activity" aria-pressed="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M14.5 4.5v15"/></svg>
+      </button>
+      <button class="icon" id="settingsBtn" aria-label="Settings" title="Settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h10m4 0h2M4 17h4m4 0h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="middle">
+    <section class="content">
+      <div class="roll-view">
+        <div class="heading"><h1 id="sheetTitle">Camera roll</h1></div>
+        <div class="sheet" id="wrap">
+          <canvas id="mosaic" aria-label="Every photo and video on the iPhone, one square each"></canvas>
+          <div class="empty" id="empty">
+            <div class="strip" aria-hidden="true"><i class="s"></i><i class="s"></i><i class="s"></i><i class="c"></i><i></i><i></i><i></i></div>
+            <div class="big">Connect your iPhone and unlock it.</div>
+            <p>Then choose what to import, or import everything new. Each photo and video shows up here as a square and turns green once it is safely on this PC.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="gallery-view" aria-label="Photos and videos on the iPhone">
+        <div class="heading"><h1 id="galTitle">Camera roll</h1></div>
+        <div class="toolbar" role="group" aria-label="Filters">
+          <div class="seg" id="kindSeg" role="group" aria-label="Kind">
+            <button data-k="all" aria-pressed="true">All</button><button data-k="photo" aria-pressed="false">Photos</button><button data-k="video" aria-pressed="false">Videos</button>
+          </div>
+          <select id="albumSel" aria-label="Album"><option value="">All albums</option></select>
+          <span class="dates"><input type="date" id="fromDate" aria-label="Taken from">–<input type="date" id="toDate" aria-label="Taken until"></span>
+          <label class="chip"><input type="checkbox" id="fNew" checked>Not on this PC</label>
+          <label class="chip"><input type="checkbox" id="fFav">Favourites</label>
+          <label class="chip"><input type="checkbox" id="fShots">No screenshots</label>
+          <label class="chip"><input type="checkbox" id="fDel">Recently Deleted</label>
+        </div>
+        <div class="gallery" id="gallery"></div>
+      </div>
+    </section>
+
+    <aside class="drawer" id="drawer" aria-label="Details">
+      <div class="drawer-head"><h2>Details</h2>
+        <button class="icon" id="drawerClose" aria-label="Close details"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+      <ul class="counts" id="counts"></ul>
+      <div class="channels" id="channels"></div>
+      <div class="feed" id="feed" aria-live="polite"></div>
+    </aside>
+  </div>
+
+  <section class="verdict" id="verdict" hidden>
+    <div class="txt"><strong id="vTitle"></strong><p id="vBody"></p></div>
+    <div class="btns"><button id="openReport">Open report</button><button id="openFolder" class="primary">Open folder</button></div>
+  </section>
+
+  <footer class="dock">
+    <div class="meter" id="meter"><i id="meterFill"></i></div>
+    <div class="dock-row">
+      <button class="dest" id="destBtn" title="Change the folder where photos are saved">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4.6l2 2h8.4A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg>
+        <span><span class="lbl">Saving to</span><span class="path" id="destPath"></span></span>
+      </button>
+      <div class="dock-progress">
+        <div class="pct num"><span id="pct">–</span><small>%</small></div>
+        <div class="bytes" id="bytes">Nothing copied yet</div>
+        <dl class="stats">
+          <div><dt>Speed</dt><dd id="speed">–</dd></div>
+          <div><dt>Time left</dt><dd id="eta">–</dd></div>
+          <div><dt>Files</dt><dd id="filesDone">–</dd></div>
+        </dl>
+      </div>
+      <div class="dock-select">
+        <div class="sel-count num" id="selCount">0</div>
+        <div class="sel-text"><b id="selSize">Nothing selected yet</b><span id="hiddenNote" hidden></span></div>
+        <button class="quiet" id="selShown">Select all shown</button>
+        <button class="quiet" id="selClear">Clear</button>
+        <button class="primary" id="importSel" disabled>Import selected</button>
+      </div>
+      <div class="dock-end"><button class="danger" id="stopBtn">Stop</button></div>
+    </div>
+  </footer>
+
+  <dialog id="askDlg">
+    <h3>One question</h3>
+    <p id="askText"></p>
+    <div class="dlg-btns"><button id="askNo">No</button><button id="askYes" class="primary">Yes</button></div>
+  </dialog>
+
+  <dialog id="confirmDlg">
+    <h3 id="confirmTitle"></h3>
+    <p id="confirmText"></p>
+    <div class="dlg-btns"><button id="confirmNo">Cancel</button><button id="confirmYes" class="danger">Forget</button></div>
+  </dialog>
+
+  <dialog id="setDlg">
+    <h3>Settings</h3>
+    <div class="field">
+      <span class="t">Files copied at the same time</span>
+      <div class="seg" id="parSeg" role="group" aria-label="Files copied at the same time"></div>
+      <div class="hint">More isn't always faster over USB. 3 works well on most cables.</div>
+    </div>
+    <div class="field">
+      <label class="check"><input type="checkbox" id="wifiChk">
+        <span>Import over Wi-Fi when no cable is connected<span class="hint" style="display:block">Set up automatically the first time the iPhone is connected by cable. Slower than the cable.</span></span>
+      </label>
+    </div>
+    <div class="field">
+      <label class="check"><input type="checkbox" id="aaeChk">
+        <span>Also copy .AAE files<span class="hint" style="display:block">Small files with the edits you made in Photos. Not needed to keep your photos.</span></span>
+      </label>
+    </div>
+    <div class="field">
+      <span class="t">iPhones on this PC</span>
+      <ul class="phones" id="phoneList"></ul>
+    </div>
+    <div class="field">
+      <span class="t">Tools</span>
+      <div class="tools">
+        <button id="shortcutBtn">Add to Desktop and Start menu</button>
+        <button id="diagBtn">Save a diagnostic report</button>
+      </div>
+      <div class="hint" id="toolNote">The report lists what this PC sees of your iPhones (no photos, no personal data). Useful when an iPhone doesn't show up.</div>
+    </div>
+    <div class="hint" id="ver"></div>
+    <div class="dlg-btns"><button id="setDone" class="primary">Done</button></div>
+  </dialog>
+
+  <div class="tip" id="tip"></div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const body = document.body;
+  const C = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  let COLORS = {};
+  function readColors() {
+    COLORS = {
+      pending: C('--pending'), copying: C('--copy'), imported: C('--safe'), already: C('--safe-old'),
+      duplicate: C('--dup'), icloud: C('--amber'), failed: C('--red'), excluded: C('--line-2'), deleted: C('--line-2'),
+    };
+  }
+  readColors();
+  const LABEL = {
+    imported: 'Imported now', already: 'Already on this PC', duplicate: 'Duplicate, skipped',
+    icloud: 'Only in iCloud', failed: 'Could not be copied', pending: 'Waiting', copying: 'Copying',
+    excluded: 'Not selected', deleted: 'In Recently Deleted',
+  };
+  const COUNT_ORDER = ['imported', 'already', 'duplicate', 'icloud', 'failed', 'pending', 'excluded', 'deleted'];
+  const COUNT_TIP = { icloud: 'The original is not on the phone, so it cannot be copied.' };
+  const NO_PHONE = 'Connect it with a cable, or keep it unlocked on the same Wi-Fi. Charging but not showing up? The cable may be charge-only: use a data cable.';
+
+  let api = null;
+  let cfg = {};
+  let S = fresh();
+
+  function fresh() {
+    return { files: [], index: new Map(), copyBytes: 0, copied: 0, channels: {}, samples: [], done: 0,
+             total: 0, running: false, finished: false };
+  }
+
+  // ---------------- formatting ----------------
+  function size(b) {
+    const u = [['TB', 1024 ** 4], ['GB', 1024 ** 3], ['MB', 1024 ** 2], ['KB', 1024]];
+    for (const [n, d] of u) if (b >= d) return (b / d).toFixed(n === 'GB' || n === 'TB' ? 2 : 1) + ' ' + n;
+    return Math.round(b) + ' B';
+  }
+  function dur(s) {
+    if (!isFinite(s) || s < 0) return '–';
+    s = Math.round(s);
+    if (s < 60) return s + ' s';
+    const m = Math.floor(s / 60);
+    if (m < 60) return m + ' min ' + String(s % 60).padStart(2, '0') + ' s';
+    return Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0') + ' min';
+  }
+  function day(iso) {
+    if (!iso) return 'no date';
+    return new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  }
+  const now = () => new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+  function feed(text, cls = '') {
+    const p = document.createElement('p');
+    if (cls) p.className = cls;
+    p.innerHTML = `<time>${now()}</time>`;
+    p.append(text);
+    const f = $('feed');
+    f.append(p);
+    while (f.children.length > 200) f.firstChild.remove();
+    f.scrollTop = f.scrollHeight;
+    if (cls === 'err') openDrawer(true);
+  }
+
+  // ---------------- details drawer ----------------
+  function openDrawer(open) {
+    body.dataset.drawer = open ? 'open' : 'closed';
+    $('detailsBtn').setAttribute('aria-pressed', String(open));
+    if (S.files.length) requestAnimationFrame(layout);
+  }
+
+  // ---------------- mosaic ----------------
+  const canvas = $('mosaic');
+  const ctx = canvas.getContext('2d');
+  let geo = { side: 10, gap: 2, cols: 1 };
+  let dirty = true;
+
+  function layout() {
+    const wrap = $('wrap');
+    const W = wrap.clientWidth - 36, H = wrap.clientHeight - 36;
+    if (W <= 0) return;
+    const n = Math.max(1, S.files.length);
+    let side = 3, gap = 1, cols = Math.max(1, Math.floor(W / 4));
+    for (let s = 44; s >= 3; s--) {
+      const g = s >= 14 ? 3 : s >= 7 ? 2 : 1;
+      const c = Math.max(1, Math.floor((W + g) / (s + g)));
+      const rows = Math.ceil(n / c);
+      if (rows * (s + g) - g <= H) { side = s; gap = g; cols = c; break; }
+    }
+    geo = { side, gap, cols };
+    const rows = Math.ceil(n / cols);
+    const cssW = cols * (side + gap) - gap, cssH = Math.max(0, rows * (side + gap) - gap);
+    const dpr = window.devicePixelRatio || 1;
+    canvas.style.width = cssW + 'px';
+    canvas.style.height = cssH + 'px';
+    canvas.width = Math.round(cssW * dpr);
+    canvas.height = Math.round(cssH * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    dirty = true;
+  }
+
+  function cell(i, f, t) {
+    const { side, gap, cols } = geo;
+    const x = (i % cols) * (side + gap), y = Math.floor(i / cols) * (side + gap);
+    const r = Math.min(3, side / 4);
+    ctx.clearRect(x, y, side, side);
+    const color = COLORS[f.state] || COLORS.pending;
+    ctx.globalAlpha = 1;
+    if (f.state === 'copying') ctx.globalAlpha = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(t / 180));
+    ctx.beginPath();
+    ctx.roundRect ? ctx.roundRect(x + .5, y + .5, side - 1, side - 1, r) : ctx.rect(x, y, side, side);
+    if (f.state === 'excluded' || f.state === 'deleted') {
+      ctx.lineWidth = 1; ctx.strokeStyle = color; ctx.stroke();
+    } else if (f.state === 'icloud') {
+      ctx.lineWidth = Math.max(1, side / 7); ctx.strokeStyle = color; ctx.stroke();
+    } else {
+      ctx.fillStyle = color; ctx.fill();
+    }
+    if (f.kind === 'video' && side >= 10 && f.state !== 'icloud') {
+      ctx.globalAlpha = f.state === 'pending' ? 0.45 : 0.9;
+      ctx.fillStyle = f.state === 'pending' ? C('--muted') : '#fff';
+      const s = side * 0.32, cx = x + side / 2, cy = y + side / 2;
+      ctx.beginPath(); ctx.moveTo(cx - s * 0.45, cy - s * 0.55); ctx.lineTo(cx + s * 0.6, cy); ctx.lineTo(cx - s * 0.45, cy + s * 0.55); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function frame(t) {
+    const copying = S.files.some((f) => f.state === 'copying');
+    if (dirty) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      S.files.forEach((f, i) => cell(i, f, t));
+      dirty = false;
+    } else if (copying) {
+      S.files.forEach((f, i) => { if (f.state === 'copying') cell(i, f, t); });
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+  new ResizeObserver(() => { if (S.files.length) layout(); }).observe($('wrap'));
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { readColors(); dirty = true; renderCounts(); });
+  matchMedia('(resolution: 1dppx)').addEventListener?.('change', () => S.files.length && layout());
+  let wasWide = innerWidth > 1100;
+  window.addEventListener('resize', () => {
+    const wide = innerWidth > 1100;
+    if (wasWide && !wide && body.dataset.drawer === 'open') openDrawer(false);  // it would cover the photos
+    wasWide = wide;
+    if (S.files.length) layout();
+  });
+
+  function setState(id, state) {
+    const i = S.index.get(id);
+    if (i === undefined) return;
+    S.files[i].state = state;
+    cell(i, S.files[i], performance.now());
+  }
+
+  canvas.addEventListener('mousemove', (e) => {
+    const r = canvas.getBoundingClientRect();
+    const { side, gap, cols } = geo;
+    const cx = Math.floor((e.clientX - r.left) / (side + gap)), cy = Math.floor((e.clientY - r.top) / (side + gap));
+    const f = cx < cols ? S.files[cy * cols + cx] : null;
+    const tip = $('tip');
+    if (!f) { tip.style.display = 'none'; return; }
+    tip.innerHTML = '';
+    const b = document.createElement('b'); b.textContent = f.name;
+    tip.append(b, document.createElement('br'), `${day(f.date)}, ${f.size ? size(f.size) : 'not on the phone'}`,
+               document.createElement('br'), LABEL[f.state] || f.state);
+    tip.style.display = 'block';
+    tip.style.left = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8) + 'px';
+    tip.style.top = Math.min(e.clientY + 16, innerHeight - tip.offsetHeight - 8) + 'px';
+  });
+  canvas.addEventListener('mouseleave', () => { $('tip').style.display = 'none'; });
+
+  // ---------------- counts / progress ----------------
+  function renderCounts() {
+    const n = {};
+    for (const k of COUNT_ORDER) n[k] = 0;
+    for (const f of S.files) { const k = f.state === 'copying' ? 'pending' : f.state; n[k] = (n[k] || 0) + 1; }
+    const ul = $('counts');
+    ul.innerHTML = '';
+    for (const k of COUNT_ORDER) {
+      if (['failed', 'excluded', 'deleted'].includes(k) && !n[k]) continue;
+      const li = document.createElement('li');
+      if (!n[k]) li.className = 'zero';
+      if (COUNT_TIP[k]) li.title = COUNT_TIP[k];
+      const sw = document.createElement('span');
+      sw.className = 'sw';
+      const hollow = ['icloud', 'excluded', 'deleted'].includes(k);
+      sw.style.background = hollow ? 'transparent' : COLORS[k];
+      if (hollow) sw.style.border = `${k === 'icloud' ? 2 : 1}px solid ${COLORS[k]}`;
+      const label = document.createElement('span'); label.textContent = LABEL[k];
+      const num = document.createElement('span'); num.className = 'n'; num.textContent = n[k].toLocaleString();
+      li.append(sw, label, num);
+      ul.append(li);
+    }
+  }
+
+  let lastProgress = 0;
+  function renderProgress(force) {
+    const t = performance.now();
+    if (!force && t - lastProgress < 120) return;
+    lastProgress = t;
+    const pct = S.copyBytes ? Math.min(100, Math.floor(100 * S.copied / S.copyBytes)) : (S.finished && S.okDone ? 100 : 0);
+    $('pct').textContent = S.copyBytes || pct ? pct : '–';
+    $('meterFill').style.width = pct + '%';
+    $('bytes').textContent = S.copyBytes ? `${size(S.copied)} of ${size(S.copyBytes)}` : (S.running ? 'Reading the iPhone…' : 'Nothing copied');
+    S.samples.push([t, S.copied]);
+    while (S.samples.length > 2 && t - S.samples[0][0] > 4000) S.samples.shift();
+    const [t0, b0] = S.samples[0];
+    const spd = t - t0 > 500 ? (S.copied - b0) / ((t - t0) / 1000) : 0;
+    const active = S.running && Object.keys(S.channels).length > 0;
+    $('speed').textContent = active && spd > 0 ? size(spd) + '/s' : '–';
+    $('eta').textContent = active && spd > 0 ? dur((S.copyBytes - S.copied) / spd) : '–';
+    $('filesDone').textContent = S.total ? `${S.done.toLocaleString()} / ${S.total.toLocaleString()}` : '–';
+    const ch = $('channels');
+    ch.innerHTML = '';
+    for (const k of Object.keys(S.channels).sort()) {
+      const c = S.channels[k];
+      const d = document.createElement('div'); d.className = 'ch';
+      const row = document.createElement('div'); row.className = 'row';
+      const nm = document.createElement('span'); nm.className = 'name'; nm.textContent = c.name;
+      const sz = document.createElement('span'); sz.className = 'size'; sz.textContent = size(c.size);
+      row.append(nm, sz);
+      const bar = document.createElement('div'); bar.className = 'track';
+      const fill = document.createElement('i'); fill.style.width = Math.min(100, 100 * c.got / Math.max(1, c.size)) + '%';
+      bar.append(fill);
+      d.append(row, bar);
+      ch.append(d);
+    }
+  }
+
+  // ---------------- UI state ----------------
+  function setRunning(r) {
+    S.running = r;
+    body.dataset.run = r ? 'on' : 'off';
+    if (r) body.dataset.phase = 'busy';
+    $('stopBtn').disabled = false;
+    $('stopBtn').textContent = 'Stop';
+    $('destBtn').disabled = r;
+    $('settingsBtn').disabled = r;
+  }
+  function device(state, title, sub) {
+    $('device').dataset.state = state;
+    $('devTitle').textContent = title;
+    $('devSub').textContent = sub;
+  }
+
+  // ---------------- gallery ----------------
+  const G = { items: [], byId: new Map(), sel: new Set(), kind: 'all', album: '', from: '', to: '',
+              hideOnPc: true, fav: false, noShots: false, showDel: false, visible: [], lastIdx: -1, albums: [] };
+  const CHECK = '<svg viewBox="0 0 16 16" fill="none" stroke="#fff" stroke-width="2.4"><path d="M3.5 8.5l3 3 6-7"/></svg>';
+  const LIVE = '<svg viewBox="0 0 16 16" fill="none" stroke="#fff" stroke-width="1.5"><circle cx="8" cy="8" r="2.2"/><circle cx="8" cy="8" r="4.6" stroke-dasharray="1.4 1.6"/></svg>';
+  const HEART = '<svg viewBox="0 0 16 16" fill="#fff"><path d="M8 14s-5.5-3.4-5.5-7.2A3 3 0 0 1 8 4.6a3 3 0 0 1 5.5 2.2C13.5 10.6 8 14 8 14z"/></svg>';
+  const PLAY = '<svg viewBox="0 0 16 16" fill="#fff"><path d="M5 3.5v9l7.5-4.5z"/></svg>';
+
+  function selectable(it) { return it.state === 'new' || (it.state === 'deleted' && G.showDel); }
+
+  function shown(it) {
+    if (G.kind !== 'all' && it.kind !== G.kind) return false;
+    if (G.album && !it.albums.includes(G.album)) return false;
+    const d = it.date ? it.date.slice(0, 10) : '';
+    if (G.from && (!d || d < G.from)) return false;
+    if (G.to && (!d || d > G.to)) return false;
+    if (G.hideOnPc && it.state === 'already') return false;
+    if (G.fav && !it.favorite) return false;
+    if (G.noShots && it.screenshot) return false;
+    if (it.state === 'deleted' && !G.showDel) return false;
+    return true;
+  }
+
+  function monthKey(iso) {
+    if (!iso) return ['9999-99', 'No date'];
+    return [iso.slice(0, 7), new Date(iso).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })];
+  }
+
+  function syncMonths() { $('gallery').querySelectorAll('.month').forEach((m) => m._sync && m._sync()); }
+  function paintAll() { $('gallery').querySelectorAll('.tile').forEach(paintTile); syncMonths(); renderSel(); }
+
+  function buildGallery() {
+    const g = $('gallery');
+    g.innerHTML = '';
+    G.visible = G.items.filter(shown);
+    const total = G.items.filter((i) => i.state !== 'icloud').length;
+    const fresh = G.items.filter((i) => i.state === 'new').length;
+    $('galTitle').innerHTML = '';
+    $('galTitle').append(`${total.toLocaleString()} items on the phone `);
+    const sp = document.createElement('span'); sp.textContent = `${fresh.toLocaleString()} not on this PC yet`;
+    $('galTitle').append(sp);
+    if (!G.visible.length) {
+      const n = document.createElement('div'); n.className = 'empty-note';
+      n.textContent = G.items.length ? 'Nothing matches these filters.' : 'There are no photos or videos on this iPhone.';
+      g.append(n);
+      renderSel();
+      return;
+    }
+    const months = new Map();
+    G.visible.forEach((it, idx) => {
+      const [k, label] = monthKey(it.date);
+      if (!months.has(k)) months.set(k, { label, items: [] });
+      months.get(k).items.push([it, idx]);
+    });
+    for (const [, m] of [...months.entries()].sort((a, b) => b[0].localeCompare(a[0]))) {
+      const sec = document.createElement('section'); sec.className = 'month';
+      const head = document.createElement('div'); head.className = 'month-head';
+      const h = document.createElement('h3'); h.textContent = m.label;
+      const c = document.createElement('span'); c.className = 'count'; c.textContent = m.items.length.toLocaleString();
+      const b = document.createElement('button'); b.className = 'link';
+      const ids = m.items.map(([it]) => it).filter(selectable).map((it) => it.id);
+      const sync = () => { b.textContent = ids.length && ids.every((i) => G.sel.has(i)) ? 'Deselect month' : 'Select month'; b.disabled = !ids.length; };
+      b.onclick = () => {
+        const all = ids.every((i) => G.sel.has(i));
+        ids.forEach((i) => (all ? G.sel.delete(i) : G.sel.add(i)));
+        sec.querySelectorAll('.tile').forEach(paintTile); sync(); renderSel();
+      };
+      sync();
+      head.append(h, c, b);
+      const grid = document.createElement('div'); grid.className = 'grid';
+      for (const [it, idx] of [...m.items].reverse()) grid.append(tile(it, idx));
+      sec.append(head, grid);
+      sec._sync = sync;
+      g.append(sec);
+    }
+    renderSel();
+  }
+
+  function tile(it, idx) {
+    const t = document.createElement('button');
+    t.className = 'tile';
+    t.dataset.id = it.id;
+    t.dataset.idx = idx;
+    const img = document.createElement('img'); img.alt = ''; img.decoding = 'async';
+    img.onload = () => img.classList.add('ok');
+    t.append(img);
+    const chk = document.createElement('span'); chk.className = 'chk'; chk.innerHTML = CHECK; t.append(chk);
+    const badges = document.createElement('span'); badges.className = 'badges';
+    if (it.favorite) badges.insertAdjacentHTML('beforeend', HEART);
+    if (it.live) badges.insertAdjacentHTML('beforeend', LIVE);
+    if (it.kind === 'video') {
+      badges.insertAdjacentHTML('beforeend', PLAY);
+      if (it.duration) { const dd = document.createElement('span'); dd.className = 'dur'; dd.textContent = clock(it.duration); badges.append(dd); }
+    }
+    t.append(badges);
+    const pill = { already: 'On this PC', icloud: 'iCloud only', deleted: 'Deleted' }[it.state];
+    if (pill) { const p = document.createElement('span'); p.className = 'pill'; p.textContent = pill; t.append(p); }
+    if (it.state === 'already') t.classList.add('onpc');
+    if (it.state === 'icloud') t.classList.add('icloud');
+    if (it.state === 'deleted') t.classList.add('deleted');
+    t.setAttribute('aria-label', `${it.name}, ${day(it.date)}${pill ? ', ' + pill : ''}`);
+    paintTile(t);
+    t.onclick = (e) => toggle(it, idx, e.shiftKey);
+    thumbObserver.observe(t);
+    return t;
+  }
+
+  function clock(s) { s = Math.round(s); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+
+  function paintTile(t) {
+    const it = G.byId.get(t.dataset.id);
+    if (!selectable(it)) { t.removeAttribute('aria-pressed'); t.tabIndex = it.state === 'icloud' || it.state === 'already' ? -1 : 0; return; }
+    t.setAttribute('aria-pressed', String(G.sel.has(it.id)));
+  }
+
+  function toggle(it, idx, range) {
+    if (!selectable(it)) return;
+    const on = !G.sel.has(it.id);
+    if (range && G.lastIdx >= 0) {
+      const [a, b] = [Math.min(G.lastIdx, idx), Math.max(G.lastIdx, idx)];
+      for (let i = a; i <= b; i++) { const x = G.visible[i]; if (selectable(x)) on ? G.sel.add(x.id) : G.sel.delete(x.id); }
+      $('gallery').querySelectorAll('.tile').forEach(paintTile);
+    } else {
+      on ? G.sel.add(it.id) : G.sel.delete(it.id);
+      paintTile($('gallery').querySelector(`.tile[data-id="${CSS.escape(it.id)}"]`));
+    }
+    G.lastIdx = idx;
+    syncMonths();
+    renderSel();
+  }
+
+  function renderSel() {
+    let bytes = 0, hidden = 0;
+    const vis = new Set(G.visible.map((i) => i.id));
+    for (const id of G.sel) { bytes += G.byId.get(id).size; if (!vis.has(id)) hidden++; }
+    const n = G.sel.size;
+    $('selCount').textContent = n.toLocaleString();
+    $('selSize').textContent = n ? `${n === 1 ? 'item' : 'items'} selected, ${size(bytes)}` : 'Nothing selected yet';
+    $('hiddenNote').hidden = !hidden;
+    $('hiddenNote').textContent = `${hidden} of them hidden by the filters`;
+    $('importSel').disabled = !n;
+    $('importSel').textContent = n ? `Import ${n.toLocaleString()} ${n === 1 ? 'item' : 'items'}` : 'Import selected';
+  }
+
+  // thumbnails: load what is on screen, in small batches
+  const thumbQueue = new Set();
+  let thumbTimer = null;
+  const thumbObserver = new IntersectionObserver((entries) => {
+    for (const e of entries) if (e.isIntersecting) { thumbQueue.add(e.target); thumbObserver.unobserve(e.target); }
+    if (thumbQueue.size && !thumbTimer) thumbTimer = setTimeout(flushThumbs, 60);
+  }, { root: null, rootMargin: '600px' });
+  async function flushThumbs() {
+    thumbTimer = null;
+    const batch = [...thumbQueue].slice(0, 48);
+    batch.forEach((t) => thumbQueue.delete(t));
+    let urls = {};
+    try { urls = (await api.thumbs(batch.map((t) => t.dataset.id))) || {}; } catch (e) { console.error(e); }
+    for (const t of batch) {
+      const u = urls[t.dataset.id];
+      if (u) { t.querySelector('img').src = u; continue; }
+      const tries = (+t.dataset.tries || 0) + 1;  // not loaded (connection busy, cable swapped...): retry later
+      t.dataset.tries = tries;
+      if (tries <= 4) setTimeout(() => { if (t.isConnected) thumbObserver.observe(t); }, 1500 * tries);
+    }
+    if (thumbQueue.size) thumbTimer = setTimeout(flushThumbs, 10);
+  }
+
+  function setView(v) {
+    body.dataset.view = v;
+    if (v === 'gallery') requestAnimationFrame(() => thumbQueue.size && flushThumbs());
+    else requestAnimationFrame(() => S.files.length && layout());
+  }
+
+  // ---------------- phones ----------------
+  const DEV = { list: [], selected: null };
+  function phoneLabel(x) {
+    if (x.via !== 'wifi') return `${x.name}, cable`;
+    if (x.state === 'locked') return `${x.name}, Wi-Fi (locked: unlock it)`;
+    if (x.state === 'away') return `${x.name}, not found (unlock it, same Wi-Fi)`;
+    return `${x.name}, Wi-Fi`;
+  }
+  function renderPhones() {
+    const ul = $('phoneList');
+    ul.innerHTML = '';
+    if (!DEV.list.length) { const li = document.createElement('li'); li.className = 'none'; li.textContent = 'None yet. Connect an iPhone with a cable.'; ul.append(li); return; }
+    for (const x of DEV.list) {
+      const li = document.createElement('li');
+      const nm = document.createElement('span'); nm.textContent = x.name;
+      const st = document.createElement('span'); st.className = 'st';
+      st.textContent = x.via !== 'wifi' ? 'cable' : x.state === 'ready' ? 'Wi-Fi' : x.state === 'locked' ? 'locked' : 'not around';
+      const b = document.createElement('button'); b.textContent = 'Forget';
+      b.disabled = S.running;
+      b.onclick = () => forget(x);
+      li.append(nm, st, b);
+      ul.append(li);
+    }
+  }
+  function confirmBox(title, text, yes = 'Forget', no = 'Cancel') {
+    return new Promise((resolve) => {
+      $('confirmTitle').textContent = title;
+      $('confirmText').textContent = text;
+      $('confirmYes').textContent = yes;
+      $('confirmNo').textContent = no;
+      const dlg = $('confirmDlg');
+      const done = (v) => { dlg.close(); resolve(v); };
+      $('confirmYes').onclick = () => done(true);
+      $('confirmNo').onclick = () => done(false);
+      dlg.oncancel = (e) => { e.preventDefault(); done(false); };
+      dlg.showModal();
+      $('confirmNo').focus();
+    });
+  }
+  async function forget(x) {
+    const ok = await confirmBox(`Forget ${x.name}?`,
+      'This removes its Wi-Fi pairing, its name and the cached copy of its Photos library and thumbnails from this PC. Photos already imported stay where they are.\n\nTo use it again, connect it with a cable. The iPhone itself trusts this PC until you reset Location & Privacy on it.');
+    if (!ok) return;
+    const r = await api.forget_device(x.udid);
+    feed(r.ok ? `${x.name} forgotten on this PC${r.removed.length ? ' (' + r.removed.join(', ') + ')' : ''}.` : `Couldn't forget ${x.name} right now.`, r.ok ? '' : 'warn');
+    DEV.list = DEV.list.filter((d) => d.udid !== x.udid || d.via === 'usb');
+    renderPhones();
+  }
+
+  // ---------------- events from Python ----------------
+  const H = {
+    start(d) {
+      S = fresh(); S.running = true; dirty = true; S.mode = d.scan_only ? 'scan' : 'import';
+      if (S.mode === 'import') setView('progress');
+      setRunning(true);
+      $('verdict').hidden = true;
+      $('meter').classList.remove('done');
+      $('feed').innerHTML = '';
+      feed(d.scan_only ? 'Checking the phone (nothing will be copied).' : 'Import started.');
+      renderProgress(true);
+    },
+    archive(d) { feed(`This folder already holds ${d.files.toLocaleString()} files. Free space: ${size(d.free_bytes)}.`); },
+    system(d) { feed(d.message, d.ok ? '' : 'warn'); if (!d.ok) device('waiting', 'Preparing this PC', d.message); },
+    device_wait(d) {
+      device('waiting', d.reason === 'trust' ? 'Check your iPhone' : 'Waiting for your iPhone', d.message);
+      feed(d.message, 'warn');
+    },
+    device(d) {
+      const wifi = d.via === 'wifi';
+      device('ready', d.name, `${d.model}, iOS ${d.ios}` + (wifi ? ', over Wi-Fi' : ', cable'));
+      feed(wifi ? `Connected to ${d.name} over Wi-Fi. The cable is faster for large imports.` : `Connected to ${d.name}.`);
+    },
+    wifi_ready(d) {
+      feed(`Wi-Fi import is ready for ${d.name}: you can unplug the cable, it stays available over Wi-Fi.`);
+      if (!S.running) $('devSub').textContent = 'Ready for Wi-Fi: you can unplug the cable.';
+    },
+    scan_progress(d) {
+      $('sheetTitle').innerHTML = '';
+      $('sheetTitle').append('Reading the camera roll ');
+      const s = document.createElement('span'); s.textContent = d.total ? `${d.done} of ${d.total} folders` : '';
+      $('sheetTitle').append(s);
+    },
+    scan_done(d) {
+      $('sheetTitle').innerHTML = '';
+      $('sheetTitle').append(`${d.phone_files.toLocaleString()} photos and videos on the phone `);
+      const s = document.createElement('span'); s.textContent = size(d.phone_bytes);
+      $('sheetTitle').append(s);
+      feed(d.to_copy ? `${d.to_copy.toLocaleString()} new files to copy (${size(d.to_copy_bytes)}).` : 'Nothing new to copy.');
+      if (d.icloud_only) feed(`${d.icloud_only} files are only in iCloud and can't be copied.`, 'warn');
+    },
+    devices(d) {
+      DEV.list = d.devices; DEV.selected = d.selected;
+      const pick = $('devPick');
+      pick.innerHTML = '';
+      for (const x of d.devices) {
+        const o = document.createElement('option');
+        o.value = x.udid; o.textContent = phoneLabel(x); o.selected = x.udid === d.selected;
+        pick.append(o);
+      }
+      pick.hidden = d.devices.length < 2;
+      $('device').classList.toggle('multi', d.devices.length > 1);
+      pick.title = S.running ? 'Choosing another iPhone stops this import first.' : '';
+      if ($('setDlg').open) renderPhones();
+      if (S.running) return;
+      const chosen = d.devices.find((x) => x.udid === d.selected);
+      if (!chosen) {
+        if (d.devices.length) device('waiting', 'Choose an iPhone', `${d.devices.length} iPhones are available.`);
+        else device('idle', 'No iPhone connected', NO_PHONE);
+        return;
+      }
+      if (chosen.state === 'locked') return device('waiting', chosen.name, 'On the Wi-Fi but locked. Unlock it and keep the screen on to import over Wi-Fi, or connect it with a cable.');
+      if (chosen.state === 'away') return device('waiting', chosen.name, 'Not found right now. Unlock it on the same Wi-Fi as this PC (screen on), or connect it with a cable.');
+      let sub = chosen.ios ? `${chosen.model}, iOS ${chosen.ios}` : 'Unlock it and tap Trust if asked.';
+      sub += chosen.via === 'wifi' ? (chosen.ios || chosen.model ? ', ' : '') + 'over Wi-Fi (slower than the cable)' : (chosen.ios ? ', cable' : '');
+      device('ready', chosen.name, sub);
+    },
+    presence(d) {
+      if (S.running) return;
+      if (d.connected) {
+        let sub = d.ios ? `${d.model}, iOS ${d.ios}` : 'Unlock it and tap Trust if asked.';
+        if (d.via === 'wifi') sub = (d.ios || d.model ? sub + ', ' : '') + 'over Wi-Fi (slower than the cable)';
+        device('ready', d.name, sub);
+      } else device('idle', 'No iPhone connected', NO_PHONE);
+    },
+    library(d) {
+      if (d.state === 'loading') feed('Reading the Photos library (albums, favourites, Recently Deleted)...');
+      if (d.state === 'copying') {
+        const msg = `Reading the Photos library: ${Math.floor(100 * d.done / Math.max(1, d.total))}% of ${size(d.total)}`;
+        $('sheetTitle').textContent = msg;
+        if (S.mode === 'scan') $('galTitle').textContent = msg;
+      }
+      if (d.state === 'unavailable') feed('The Photos library could not be read: albums and favourites are not available.', 'warn');
+    },
+    indexing(d) {
+      $('sheetTitle').textContent = `Preparing this folder, one time only: ${Math.floor(100 * d.done / Math.max(1, d.total))}%`;
+      if (d.done === 0) feed(`Fingerprinting ${d.files.toLocaleString()} files already in the folder (one time), so nothing is imported twice.`);
+    },
+    log(d) { feed(d.message, 'warn'); },
+    scan_timing(d) { feed(`Phone read in ${(d.scan + d.library + d.hashes).toFixed(1)} s (files ${d.scan} s, Photos library ${d.library} s, duplicate check ${d.hashes} s).`); },
+    hash_check(d) { if (d.matched) feed(`${d.matched} files are already in the folder under another name.`); },
+    catalog(d) {
+      G.items = d.items; G.byId = new Map(d.items.map((i) => [i.id, i])); G.sel = new Set(); G.lastIdx = -1;
+      G.albums = d.albums || [];
+      const sel = $('albumSel');
+      sel.innerHTML = '<option value="">All albums</option>';
+      for (const [title, n] of G.albums) { const o = document.createElement('option'); o.value = title; o.textContent = `${title} (${n})`; sel.append(o); }
+      sel.disabled = !d.library;
+      $('fFav').disabled = $('fShots').disabled = $('fDel').disabled = !d.library;
+      setView('gallery');
+      buildGallery();
+    },
+    files(d) {
+      S.files = d.items.map((f) => ({ ...f }));
+      S.index = new Map(S.files.map((f, i) => [f.id, i]));
+      $('empty').hidden = S.files.length > 0;
+      if (!S.files.length) { $('empty').querySelector('.big').textContent = 'There are no photos or videos on this iPhone.'; $('empty').hidden = false; }
+      layout(); renderCounts();
+    },
+    copy_start(d) { S.copyBytes = d.bytes; S.copied = 0; S.done = 0; S.total = d.files; S.samples = []; renderProgress(true); },
+    channel(d) { S.channels[d.channel] = { name: d.name, size: d.size, got: 0, id: d.id }; setState(d.id, 'copying'); },
+    chunks(d) { for (const [k, b] of Object.entries(d)) { S.copied += b; if (S.channels[k]) S.channels[k].got += b; } },
+    chunk_rollback(d) { S.copied = Math.max(0, S.copied - d.bytes); if (S.channels[d.channel]) S.channels[d.channel].got = 0; },
+    channel_idle(d) { delete S.channels[d.channel]; },
+    file_done(d) { S.done = d.index; setState(d.id, d.status.toLowerCase()); renderCounts(); },
+    retry(d) { feed(`${d.name}: trying again (${d.attempt} of ${d.max}). ${d.error}`, 'warn'); },
+    file_failed(d) { setState(d.id, 'failed'); renderCounts(); feed(`${d.name} could not be copied: ${d.error}`, 'err'); },
+    disconnected() {
+      for (const c of Object.values(S.channels)) setState(c.id, 'pending');
+      S.channels = {};
+      device('waiting', 'Connection lost', 'Plug the cable back in and unlock the iPhone. The import continues where it stopped.');
+      feed('The connection to the iPhone was lost. Nothing is lost; it continues when you reconnect.', 'warn');
+    },
+    cable_warning(d) { feed(d.message, 'err'); device('waiting', 'Check the cable', d.message); },
+    low_space(d) { feed(`Not enough free space: ${size(d.free)} free, about ${size(d.needed)} needed.`, 'err'); },
+    cancelled() { feed('Stopped. What was copied stays; next time it continues from here.', 'warn'); },
+    ask(d) {
+      $('askText').textContent = d.question;
+      const dlg = $('askDlg');
+      const reply = (v) => { dlg.close(); api.answer(d.id, v); };
+      $('askYes').onclick = () => reply(true);
+      $('askNo').onclick = () => reply(false);
+      dlg.oncancel = (e) => { e.preventDefault(); reply(d.default); };
+      dlg.showModal();
+      (d.default ? $('askYes') : $('askNo')).focus();
+    },
+    summary(s) {
+      S.finished = true;
+      if (S.mode === 'scan') {
+        if (s.error) setView('progress');
+        else { feed('Choose what to import.'); body.dataset.phase = S.copyBytes ? 'done' : 'idle'; return; }
+      }
+      for (const c of Object.values(S.channels)) setState(c.id, 'pending');
+      S.channels = {};
+      S.okDone = !s.cancelled && !s.error && !s.scan_only && !Object.keys(s.failed).length;
+      if (S.okDone) $('meter').classList.add('done');
+      body.dataset.phase = 'done';
+      renderProgress(true);
+      const titles = {
+        safe: s.phone_files ? 'Everything is on this PC' : 'Nothing to import',
+        partial: 'Your selection is on this PC',
+        icloud_only: 'Almost: some photos are only in iCloud',
+        failed: 'Some files could not be copied', incomplete: 'Import not finished',
+        scan_only: s.phone_files ? 'Here is what would be copied' : 'Nothing to import', error: 'The import stopped',
+      };
+      const v = $('verdict');
+      v.dataset.kind = s.verdict;
+      $('vTitle').textContent = titles[s.verdict] || 'Done';
+      let text = s.verdict_text;
+      if (s.imported || s.duplicates) text = `${s.imported.toLocaleString()} new files imported (${size(s.bytes_copied)} in ${dur(s.duration)}). ` + text;
+      $('vBody').textContent = text;
+      $('openReport').hidden = !s.report;
+      v.hidden = false;
+      feed('Done.');
+      if (s.verdict !== 'safe' && s.device === '') device('idle', 'No iPhone connected', NO_PHONE);
+    },
+    finished() { if (S.onFinished) { S.onFinished(); S.onFinished = null; } setRunning(false); renderProgress(true); if (body.dataset.phase === 'busy') body.dataset.phase = 'idle'; },
+  };
+
+  window.app = {
+    onEvents(batch) {
+      for (const { type, data } of batch) { try { H[type] && H[type](data); } catch (e) { console.error(type, e); } }
+      renderProgress(false);
+    },
+  };
+
+  // ---------------- controls ----------------
+  function shortPath(p) {  // keep the end of a long path, where the folder name is
+    if (p.length <= 46) return p;
+    const parts = p.split(/[\\/]/).filter(Boolean);
+    let out = parts.pop();
+    while (parts.length > 1 && (parts[parts.length - 1].length + out.length) < 40) out = parts.pop() + '\\' + out;
+    return parts[0] + '\\…\\' + out;
+  }
+
+  function renderSettings() {
+    $('destPath').textContent = shortPath(cfg.dest || '');
+    $('destBtn').title = `Saving to ${cfg.dest}. Click to choose another folder.`;
+    const seg = $('parSeg');
+    seg.innerHTML = '';
+    for (let i = 1; i <= 6; i++) {
+      const b = document.createElement('button');
+      b.textContent = i;
+      b.setAttribute('aria-pressed', String(cfg.parallel === i));
+      b.onclick = async () => { cfg = await api.save_settings({ parallel: i }); renderSettings(); };
+      seg.append(b);
+    }
+    $('aaeChk').checked = !!cfg.include_aae;
+    $('wifiChk').checked = cfg.wifi !== false;
+  }
+
+  async function boot() {
+    api = window.pywebview.api;
+    const st = await api.get_state();
+    cfg = st.config;
+    $('ver').textContent = `iPhone Sync ${st.version}${st.demo ? ' (demo)' : ''}`;
+    renderSettings();
+    renderCounts();
+    if (innerWidth > 1280) openDrawer(true);
+    if (st.running) setRunning(true);
+  }
+
+  async function switchTo(udid) {
+    await api.select_device(udid);
+    DEV.selected = udid;
+    G.items = []; G.byId = new Map(); G.sel = new Set();  // the gallery belonged to the previous phone
+    $('gallery').innerHTML = '';
+    setView('progress');
+    H.devices({ devices: DEV.list, selected: DEV.selected });
+    feed(`Switched to ${(DEV.list.find((x) => x.udid === udid) || {}).name || 'another iPhone'}.`);
+  }
+  $('devPick').onchange = async (e) => {
+    const udid = e.target.value;
+    if (!S.running) return switchTo(udid);
+    const cur = DEV.list.find((x) => x.udid === DEV.selected) || {};
+    const next = DEV.list.find((x) => x.udid === udid) || {};
+    e.target.value = DEV.selected || '';  // stays on the current phone unless the user confirms
+    const what = S.mode === 'scan' ? 'reading' : 'importing from';
+    const ok = await confirmBox(`Stop ${what} ${cur.name || 'this iPhone'}?`,
+      `To switch to ${next.name || 'the other iPhone'}, the current ${S.mode === 'scan' ? 'scan' : 'import'} stops first. ` +
+      'What was already copied stays on this PC; next time it continues from where it stopped.',
+      `Stop and switch`, 'Keep going');
+    if (!ok || !S.running) { if (ok) switchTo(udid); return; }
+    $('stopBtn').disabled = true; $('stopBtn').textContent = 'Stopping…';
+    feed(`Stopping, then switching to ${next.name || 'the other iPhone'}...`);
+    await new Promise((resolve) => { S.onFinished = resolve; api.cancel(); });
+    await switchTo(udid);
+  };
+  $('allBtn').onclick = () => api.start(null, false);
+  $('chooseBtn').onclick = () => { $('verdict').hidden = true; api.scan(); };
+  $('backBtn').onclick = () => setView('progress');
+  $('importSel').onclick = () => {
+    const ids = [...G.sel];
+    api.start(ids, ids.some((i) => G.byId.get(i).state === 'deleted'));
+  };
+  $('selShown').onclick = () => { G.visible.filter(selectable).forEach((i) => G.sel.add(i.id)); paintAll(); };
+  $('selClear').onclick = () => { G.sel.clear(); paintAll(); };
+  $('kindSeg').onclick = (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    G.kind = b.dataset.k;
+    $('kindSeg').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    buildGallery();
+  };
+  $('albumSel').onchange = (e) => { G.album = e.target.value; buildGallery(); };
+  $('fromDate').onchange = (e) => { G.from = e.target.value; buildGallery(); };
+  $('toDate').onchange = (e) => { G.to = e.target.value; buildGallery(); };
+  $('fNew').onchange = (e) => { G.hideOnPc = e.target.checked; buildGallery(); };
+  $('fFav').onchange = (e) => { G.fav = e.target.checked; buildGallery(); };
+  $('fShots').onchange = (e) => { G.noShots = e.target.checked; buildGallery(); };
+  $('fDel').onchange = (e) => {
+    G.showDel = e.target.checked;
+    if (!G.showDel) for (const id of [...G.sel]) if (G.byId.get(id).state === 'deleted') G.sel.delete(id);
+    buildGallery();
+  };
+  $('stopBtn').onclick = () => { $('stopBtn').disabled = true; $('stopBtn').textContent = 'Stopping…'; api.cancel(); };
+  $('destBtn').onclick = async () => { const p = await api.choose_folder(); if (p) { cfg.dest = p; renderSettings(); } };
+  $('settingsBtn').onclick = () => { renderPhones(); $('setDlg').showModal(); };
+  $('setDone').onclick = () => $('setDlg').close();
+  $('shortcutBtn').onclick = async () => {
+    const b = $('shortcutBtn'); b.disabled = true;
+    const r = await api.create_shortcuts();
+    $('toolNote').textContent = r.ok ? 'Added: iPhone Sync is on the Desktop and in the Start menu. To pin it to the taskbar, right-click it in the Start menu.' : (r.error || 'Could not add the shortcuts.');
+    b.disabled = false;
+  };
+  $('diagBtn').onclick = async () => {
+    const b = $('diagBtn'); b.disabled = true; b.textContent = 'Checking…';
+    const r = await api.save_diagnostics();
+    $('toolNote').textContent = r.ok ? `Saved to ${r.path}` : `Could not save the report: ${r.error}`;
+    b.disabled = false; b.textContent = 'Save a diagnostic report';
+  };
+  $('detailsBtn').onclick = () => openDrawer(body.dataset.drawer !== 'open');
+  $('drawerClose').onclick = () => openDrawer(false);
+  $('aaeChk').onchange = async (e) => { cfg = await api.save_settings({ include_aae: e.target.checked }); };
+  $('wifiChk').onchange = async (e) => { cfg = await api.save_settings({ wifi: e.target.checked }); };
+  $('openFolder').onclick = () => api.open_folder();
+  $('openReport').onclick = () => api.open_report();
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && body.dataset.drawer === 'open' && innerWidth <= 1100) openDrawer(false); });
+
+  if (window.pywebview && window.pywebview.api) boot();
+  else window.addEventListener('pywebviewready', boot);
+})();
+</script>
+</body>
+</html>

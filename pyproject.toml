@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "iphone-sync"
+version = "2.0.0"
+description = "Fast, duplicate-free import of iPhone photos and videos to a PC over USB - originals, in chronological order."
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Eduard Mihaila" }]
+requires-python = ">=3.11"
+dependencies = ["pymobiledevice3==11.55.0", "pywebview==6.2.1", "pillow==11.3.0", "pillow-heif==1.8.1", "rich==15.0.0"]
+
+[project.scripts]
+iphone-sync = "iphone_sync.cli:main"
+
+[project.gui-scripts]
+iphone-sync-gui = "iphone_sync.gui.app:main"
+
+[tool.setuptools.packages.find]
+include = ["iphone_sync*"]
+
+[tool.setuptools.package-data]
+"iphone_sync.gui" = ["web/*"]
