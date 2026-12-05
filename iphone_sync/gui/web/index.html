@@ -117,13 +117,44 @@
     border: 1px solid var(--line); border-bottom: none;
   }
   canvas { display: block; }
-  .empty { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; padding: 30px; gap: 8px; }
+  .empty { position: absolute; inset: 0; display: grid; place-content: safe center; text-align: center; padding: 30px; gap: 8px; overflow: auto; }
   .empty .strip { display: flex; gap: 5px; justify-content: center; margin-bottom: 16px; }
   .empty .strip i { width: 15px; height: 15px; border-radius: 3px; background: var(--pending); }
   .empty .strip i.s { background: var(--safe); }
   .empty .strip i.c { background: var(--copy); }
   .empty .big { font-size: 20px; font-weight: 600; max-width: 28ch; margin: 0 auto; line-height: 1.3; }
   .empty p { color: var(--muted); max-width: 50ch; margin: 0 auto; line-height: 1.55; }
+  /* first-run checklist: what this PC and the iPhone need before the first import */
+  .setup { display: grid; gap: 14px; justify-items: center; text-align: left; }
+  .setup .big { text-align: center; }
+  .setup > p { text-align: center; }
+  .steps { list-style: none; margin: 6px 0 0; padding: 0; width: min(560px, 100%); display: grid; gap: 10px; }
+  .step {
+    display: grid; grid-template-columns: 30px 1fr; gap: 4px 14px; align-items: start;
+    border: 1px solid var(--line); border-radius: var(--r); padding: 14px 16px; background: var(--sheet);
+  }
+  .step .no {
+    width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-weight: 600;
+    border: 1.5px solid var(--line-2); color: var(--muted); font-size: 13px;
+  }
+  .step .no svg { width: 15px; height: 15px; display: none; }
+  .step[data-st="done"] .no { background: var(--safe); border-color: var(--safe); color: #fff; }
+  .step[data-st="done"] .no span { display: none; }
+  .step[data-st="done"] .no svg { display: block; }
+  .step[data-st="todo"] { border-color: var(--amber); box-shadow: inset 3px 0 0 var(--amber); }
+  .step[data-st="todo"] .no { border-color: var(--amber); color: var(--amber); }
+  .step h4 { margin: 3px 0 0; font-size: 14.5px; font-weight: 600; }
+  .step[data-st="done"] h4 { color: var(--muted); }
+  .step .desc { grid-column: 2; color: var(--muted); line-height: 1.5; font-size: 13px; }
+  .step .state { grid-column: 2; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+  .step[data-st="done"] .state { color: var(--safe); }
+  .step[data-st="todo"] .state { color: var(--amber); }
+  .step .acts { grid-column: 2; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+  .step .acts button { padding: 6px 14px; }
+  .step[data-st="done"] .acts { display: none; }
+  .setup .after { color: var(--muted); font-size: 13px; }
+  .badge-req { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 9px; background: var(--amber); color: #fff; margin-left: 6px; vertical-align: 1px; }
+  .step[data-st="done"] .badge-req { display: none; }
   .tip {
     position: fixed; pointer-events: none; z-index: 20; display: none;
     background: var(--ink); color: var(--on-ink); border-radius: 7px; padding: 7px 10px; font-size: 12.5px; line-height: 1.45; white-space: nowrap;
@@ -326,9 +357,38 @@
         <div class="sheet" id="wrap">
           <canvas id="mosaic" aria-label="Every photo and video on the iPhone, one square each"></canvas>
           <div class="empty" id="empty">
-            <div class="strip" aria-hidden="true"><i class="s"></i><i class="s"></i><i class="s"></i><i class="c"></i><i></i><i></i><i></i></div>
-            <div class="big">Connect your iPhone and unlock it.</div>
-            <p>Then choose what to import, or import everything new. Each photo and video shows up here as a square and turns green once it is safely on this PC.</p>
+            <div class="setup" id="setup">
+              <div class="big" id="setupTitle">Get started in 3 steps</div>
+              <ol class="steps">
+                <li class="step" id="step1" data-st="wait">
+                  <div class="no"><span>1</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M3.5 8.5l3 3 6-7"/></svg></div>
+                  <h4>Install Apple Devices on this PC<span class="badge-req">Required</span></h4>
+                  <div class="desc">Apple's free app from the Microsoft Store. It brings the USB driver Windows needs to see an iPhone. iTunes works too.</div>
+                  <div class="state" id="step1State">Checking this PC…</div>
+                  <div class="acts" id="step1Acts" hidden>
+                    <button class="primary" id="installAD">Install it for me</button>
+                    <button id="storeAD">Open the Microsoft Store</button>
+                    <button id="openAD" hidden>Open Apple Devices</button>
+                  </div>
+                </li>
+                <li class="step" id="step2" data-st="wait">
+                  <div class="no"><span>2</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M3.5 8.5l3 3 6-7"/></svg></div>
+                  <h4>Connect the iPhone with a cable and unlock it</h4>
+                  <div class="desc">Use a data cable (ideally the one that came with the iPhone), plugged straight into the PC, not into a hub.</div>
+                  <div class="state" id="step2State">Waiting for an iPhone</div>
+                </li>
+                <li class="step" id="step3" data-st="wait">
+                  <div class="no"><span>3</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M3.5 8.5l3 3 6-7"/></svg></div>
+                  <h4>Tap Trust on the iPhone</h4>
+                  <div class="desc">The first time, the iPhone asks "Trust This Computer?". Tap Trust and enter your passcode.</div>
+                  <div class="state" id="step3State">Waiting</div>
+                </li>
+              </ol>
+              <p class="after">Then press <b>Choose what to import</b> or <b>Import everything new</b>. Each photo turns green once it is safely on this PC.</p>
+            </div>
+            <div class="msg" id="emptyMsg" hidden>
+              <div class="big" id="emptyBig"></div>
+            </div>
           </div>
         </div>
       </div>
@@ -923,6 +983,7 @@
     archive(d) { feed(`This folder already holds ${d.files.toLocaleString()} files. Free space: ${size(d.free_bytes)}.`); },
     system(d) { feed(d.message, d.ok ? '' : 'warn'); if (!d.ok) device('waiting', 'Preparing this PC', d.message); },
     device_wait(d) {
+      if (d.reason === 'trust') setupPhones({ via: 'usb', ios: '', state: 'ready' });
       device('waiting', d.reason === 'trust' ? 'Check your iPhone' : 'Waiting for your iPhone', d.message);
       feed(d.message, 'warn');
     },
@@ -962,6 +1023,7 @@
       $('device').classList.toggle('multi', d.devices.length > 1);
       pick.title = S.running ? 'Choosing another iPhone stops this import first.' : '';
       if ($('setDlg').open) renderPhones();
+      setupPhones(d.devices.find((x) => x.udid === d.selected) || d.devices[0] || null);
       if (S.running) return;
       const chosen = d.devices.find((x) => x.udid === d.selected);
       if (!chosen) {
@@ -1014,7 +1076,7 @@
       S.files = d.items.map((f) => ({ ...f }));
       S.index = new Map(S.files.map((f, i) => [f.id, i]));
       $('empty').hidden = S.files.length > 0;
-      if (!S.files.length) { $('empty').querySelector('.big').textContent = 'There are no photos or videos on this iPhone.'; $('empty').hidden = false; }
+      if (!S.files.length) { $('emptyBig').textContent = 'There are no photos or videos on this iPhone.'; $('setup').hidden = true; $('emptyMsg').hidden = false; $('empty').hidden = false; }
       layout(); renderCounts();
     },
     copy_start(d) { S.copyBytes = d.bytes; S.copied = 0; S.done = 0; S.total = d.files; S.samples = []; renderProgress(true); },
@@ -1109,6 +1171,70 @@
     $('wifiChk').checked = cfg.wifi !== false;
   }
 
+
+  // ---------------- first-run checklist ----------------
+  // 1 Apple Devices installed and its service running, 2 an iPhone is connected, 3 it trusts this PC.
+  const SETUP = { status: null, checking: false, installing: false, timer: null };
+  function step(n, st, text) {
+    $('step' + n).dataset.st = st;
+    $('step' + n + 'State').textContent = text;
+  }
+  function renderSetupTitle() {
+    const done = [1, 2, 3].filter((n) => $('step' + n).dataset.st === 'done').length;
+    $('setupTitle').textContent = done === 3 ? 'Your iPhone is ready' : 'Get started in 3 steps';
+  }
+  function renderStep1() {
+    const st = SETUP.status;
+    if (!st) return;
+    const acts = $('step1Acts');
+    if (st.service) {
+      step(1, 'done', 'Installed and running');
+      acts.hidden = true;
+    } else if (st.apple_devices) {
+      step(1, 'todo', 'Installed, but its service isn\'t running yet. Open Apple Devices once and leave it open.');
+      acts.hidden = false;
+      $('installAD').hidden = true; $('storeAD').hidden = true; $('openAD').hidden = false;
+    } else {
+      step(1, 'todo', SETUP.installing ? 'Installing from the Microsoft Store… this takes a few minutes.'
+                                         : 'Not installed. Without it, Windows can\'t see the iPhone.');
+      acts.hidden = false;
+      $('installAD').hidden = !st.winget; $('storeAD').hidden = false; $('openAD').hidden = true;
+    }
+    renderSetupTitle();
+  }
+  async function checkSetup() {
+    if (SETUP.checking || !api) return;
+    SETUP.checking = true;
+    try { SETUP.status = await api.setup_status(); } catch (e) { SETUP.status = null; }
+    SETUP.checking = false;
+    renderStep1();
+    if (SETUP.status && SETUP.status.service) { clearInterval(SETUP.timer); SETUP.timer = null; }
+    else if (!SETUP.timer) SETUP.timer = setInterval(checkSetup, 4000);
+  }
+  function setupPhones(x) {
+    // an iPhone seen on the cable means the Apple service is answering
+    if (x && x.via !== 'wifi' && SETUP.status && !SETUP.status.service) { SETUP.status.service = true; SETUP.status.apple_devices = true; renderStep1(); }
+    if (!x) { step(2, 'wait', 'Waiting for an iPhone'); step(3, 'wait', 'Waiting'); }
+    else if (x.state && x.state !== 'ready') { step(2, 'todo', 'Paired, but not reachable right now. Connect it with the cable, or unlock it on the same Wi-Fi.'); step(3, 'done', 'Trusted'); }
+    else if (x.via === 'wifi') { step(2, 'done', 'Connected over Wi-Fi'); step(3, 'done', 'Trusted'); }
+    else if (x.ios) { step(2, 'done', 'Connected'); step(3, 'done', 'Trusted'); }
+    else { step(2, 'done', 'Connected'); step(3, 'todo', 'Unlock the iPhone and tap Trust.'); }
+    renderSetupTitle();
+  }
+  $('installAD').onclick = async () => {
+    const b = $('installAD'); b.disabled = true; b.textContent = 'Installing…';
+    SETUP.installing = true; renderStep1();
+    feed('Installing Apple Devices from the Microsoft Store (a few minutes)...');
+    const r = await api.install_apple_devices();
+    SETUP.installing = false;
+    feed(r.message, r.ok ? '' : 'warn');
+    b.disabled = false; b.textContent = 'Install it for me';
+    if (r.ok) api.open_apple_devices_app();  // opening it once starts the Apple service
+    checkSetup();
+  };
+  $('storeAD').onclick = () => api.open_apple_devices_store();
+  $('openAD').onclick = () => { api.open_apple_devices_app(); setTimeout(checkSetup, 3000); };
+
   async function boot() {
     api = window.pywebview.api;
     const st = await api.get_state();
@@ -1116,6 +1242,7 @@
     $('ver').textContent = `iPhone Sync ${st.version}${st.demo ? ' (demo)' : ''}`;
     renderSettings();
     renderCounts();
+    checkSetup();
     if (innerWidth > 1280) openDrawer(true);
     if (st.running) setRunning(true);
   }

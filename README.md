@@ -2,6 +2,11 @@
 
 Copy every photo and video from your iPhone to your PC over a USB cable: the untouched originals, renamed in chronological order, with no duplicates. You only delete from the phone once the app has checked that everything is safe.
 
+> [!IMPORTANT]
+> **Before you start, install [Apple Devices](https://apps.microsoft.com/detail/9np83lwlpz9k) from the Microsoft Store** (free, by Apple).
+> It contains the USB driver Windows needs to see an iPhone. Without it, the iPhone charges but never shows up.
+> The app checks this when it opens and can install it for you. iTunes works too.
+
 ![iPhone Sync importing a camera roll](docs/screenshot.png)
 
 The phone is at the top, its camera roll in the middle and your PC at the bottom: every photo is a square that turns green once it is safely on the PC. Light and dark mode follow Windows.
@@ -69,7 +74,7 @@ There is one trap most import tools ignore. With **Optimize iPhone Storage** tur
 ## Download and run (Windows 10/11)
 
 1. Download **`iPhone-Sync.exe`** from the [latest release](../../releases/latest). It's a single file: no installer, no Python.
-2. Install **Apple Devices** from the [Microsoft Store](https://apps.microsoft.com/detail/9np83lwlpz9k). It provides Apple's USB driver. If it's missing, the app offers to install it for you.
+2. **Install [Apple Devices](https://apps.microsoft.com/detail/9np83lwlpz9k) from the Microsoft Store first.** It provides Apple's USB driver. When the app opens it shows a 3-step checklist (Apple Devices, cable, Trust) and can install Apple Devices for you.
 3. Start `iPhone-Sync.exe`, connect the iPhone with a cable, unlock it and tap **Trust** when asked.
 
 The .exe isn't code-signed, so the first time Windows may show *"Windows protected your PC"*: click **More info**, then **Run anyway**.
@@ -78,7 +83,7 @@ In **Settings** you can add iPhone Sync to the Desktop and the Start menu, and s
 
 ## Troubleshooting
 
-- **The iPhone is charging but doesn't show up.** The cable may be charge-only. Use a data cable (ideally the one that came with the iPhone), plugged straight into the PC rather than a hub. If the connection keeps dropping, the app says so: that is almost always the cable or the port.
+- **The iPhone is charging but doesn't show up.** First check that **Apple Devices** is installed (step 1 of the checklist in the app must be green). Then: the cable may be charge-only. Use a data cable (ideally the one that came with the iPhone), plugged straight into the PC rather than a hub. If the connection keeps dropping, the app says so: that is almost always the cable or the port.
 - **"The iPhone refused access to its photos"** even though it's unlocked. The iPhone's file service is stuck. Restart the iPhone.
 - **It doesn't show up over Wi-Fi.** It must be unlocked with the screen on and on the same network as the PC, and it must have been connected by cable once. Over Wi-Fi, set Auto-Lock to *Never* while importing: when the screen locks, the iPhone closes the connection.
 - **Anything else:** Settings > *Save a diagnostic report* writes `_Reports\diagnose.txt` in the destination folder (what the PC sees of the Apple service, the iPhones and the network; no photos, no personal data). Attach it to an issue.

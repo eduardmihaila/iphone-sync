@@ -154,6 +154,38 @@ class Bridge:
             slot[1] = bool(value)
             slot[0].set()
 
+    # ---------------------------------------------------------------- first-run setup checklist
+    def setup_status(self) -> dict:
+        """Step 1 of the checklist: is Apple Devices installed and its service running?"""
+        if self.demo:
+            return {"windows": True, "apple_devices": True, "service": True, "winget": True}
+        from ..device import setup_status
+
+        try:
+            return setup_status()
+        except Exception as e:
+            _log_once(f"setup check failed: {type(e).__name__}: {e}")
+            return {"windows": True, "apple_devices": True, "service": True, "winget": True}
+
+    def install_apple_devices(self) -> dict:
+        """'Install for me': winget install from the Microsoft Store (takes a few minutes)."""
+        from ..device import install_apple_devices
+
+        ok, message, detail = install_apple_devices()
+        if detail:
+            _log_once(f"winget failed: {detail}")
+        return {"ok": ok, "message": message}
+
+    def open_apple_devices_store(self) -> None:
+        from ..device import open_apple_devices_store
+
+        open_apple_devices_store()
+
+    def open_apple_devices_app(self) -> None:
+        from ..device import open_apple_devices_app
+
+        open_apple_devices_app()
+
     def open_folder(self) -> None:
         open_path(Path(self.cfg["dest"]))
 

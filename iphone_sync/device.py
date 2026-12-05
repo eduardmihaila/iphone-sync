@@ -20,6 +20,7 @@ if TYPE_CHECKING:  # pragma: no cover
 APPLE_SERVICE = "Apple Mobile Device Service"
 APPLE_DEVICES_STORE_ID = "9NP83LWLPZ9K"
 APPLE_DEVICES_URL = "https://apps.microsoft.com/detail/9np83lwlpz9k"
+APPLE_DEVICES_STORE_URI = f"ms-windows-store://pdp/?ProductId={APPLE_DEVICES_STORE_ID}"
 
 
 @dataclass
@@ -177,6 +178,50 @@ def _apple_devices_installed() -> bool:
     return False
 
 
+# ----------------------------------------------------------------------
+#  First-run setup: shown as a checklist in the app before any iPhone is connected
+# ----------------------------------------------------------------------
+def setup_status() -> dict:
+    """What this PC still needs before an iPhone can be seen over the cable.
+
+    apple_devices: the Apple Devices app (or iTunes) is installed - it brings Apple's USB driver and service.
+    service: the Apple service is answering, so a plugged-in iPhone can be reached.
+    """
+    if os.name != "nt" or usbmux_available():
+        return {"windows": os.name == "nt", "apple_devices": True, "service": True, "winget": True}
+    installed = service_state() != "missing" or _apple_devices_installed()
+    return {"windows": True, "apple_devices": installed, "service": False, "winget": shutil.which("winget") is not None}
+
+
+def install_apple_devices() -> tuple[bool, str, str]:
+    """Install Apple Devices from the Microsoft Store with winget. Returns (ok, message for the user, log detail)."""
+    if shutil.which("winget") is None:
+        return False, f"winget is not available. Install 'Apple Devices' from the Microsoft Store: {APPLE_DEVICES_URL}", ""
+    code, out = _run(["winget", "install", "--id", APPLE_DEVICES_STORE_ID, "--source", "msstore",
+                      "--accept-package-agreements", "--accept-source-agreements", "--silent"], 900)
+    if code == 0 or _apple_devices_installed():
+        return True, "Apple Devices installed.", ""
+    return False, f"Automatic install failed. Install it from the Microsoft Store: {APPLE_DEVICES_URL}", out[-500:]
+
+
+def open_apple_devices_store() -> None:
+    """Open the Apple Devices page in the Microsoft Store app (the website if the Store can't be opened)."""
+    try:
+        os.startfile(APPLE_DEVICES_STORE_URI)  # type: ignore[attr-defined]  # Windows only
+    except Exception:
+        import webbrowser
+
+        webbrowser.open(APPLE_DEVICES_URL)
+
+
+def open_apple_devices_app() -> None:
+    """Start the Apple Devices app; opening it once starts the Apple service."""
+    _run(["powershell", "-NoProfile", "-Command",
+          "$p = Get-AppxPackage -Name '*AppleDevices*' | Select-Object -First 1; "
+          "if ($p) { $id = (Get-AppxPackageManifest $p).Package.Applications.Application.Id | Select-Object -First 1; "
+          "Start-Process (\"shell:AppsFolder\\\" + $p.PackageFamilyName + \"!\" + $id) }"])
+
+
 class UsbConnector:
     """Real connector: prepares Windows, then waits for a trusted iPhone on USB."""
 
@@ -203,10 +248,7 @@ class UsbConnector:
 
         if not usbmux_available():
             eng.emit("system", ok=False, message="Opening the Apple Devices app (it starts the Apple service)...")
-            _run(["powershell", "-NoProfile", "-Command",
-                  "$p = Get-AppxPackage -Name '*AppleDevices*' | Select-Object -First 1; "
-                  "if ($p) { $id = (Get-AppxPackageManifest $p).Package.Applications.Application.Id | Select-Object -First 1; "
-                  "Start-Process (\"shell:AppsFolder\\\" + $p.PackageFamilyName + \"!\" + $id) }"])
+            open_apple_devices_app()
             if service_state() == "stopped":
                 await self._start_service(eng)
 
@@ -237,19 +279,12 @@ class UsbConnector:
         return False
 
     async def _install_apple_devices(self, eng: "SyncEngine") -> bool:
-        if shutil.which("winget") is None:
-            eng.emit("system", ok=False, message=f"winget is not available. Install 'Apple Devices' manually: {APPLE_DEVICES_URL}")
-            return False
         eng.emit("system", ok=False, message="Installing 'Apple Devices' from the Microsoft Store (a few minutes)...")
-        code, out = await asyncio.to_thread(
-            _run, ["winget", "install", "--id", APPLE_DEVICES_STORE_ID, "--source", "msstore",
-                   "--accept-package-agreements", "--accept-source-agreements", "--silent"], 900)
-        if code == 0 or _apple_devices_installed():
-            eng.emit("system", ok=True, message="Apple Devices installed.")
-            return True
-        eng.log(f"winget failed: {out[-500:]}")
-        eng.emit("system", ok=False, message=f"Automatic install failed. Install it manually: {APPLE_DEVICES_URL}")
-        return False
+        ok, message, detail = await asyncio.to_thread(install_apple_devices)
+        if detail:
+            eng.log(f"winget failed: {detail}")
+        eng.emit("system", ok=ok, message=message)
+        return ok
 
     async def describe(self, serial: str) -> DeviceInfo:
         """Name/model/iOS of a plugged-in phone, without pairing or prompts (cached once trusted)."""
