@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.1
+
+- **Setup checklist in the app.** Until the first iPhone is connected, the app shows three steps with a live status: install Apple Devices, connect the iPhone with a cable and unlock it, tap Trust. Each step turns green on its own.
+- **Apple Devices is checked when the app opens**, not only when an import starts. If it's missing, *Install it for me* installs it from the Microsoft Store, or *Open the Microsoft Store* opens its page. If it's installed but its service isn't running, *Open Apple Devices* starts it.
+- README: Apple Devices is now the first thing you see.
+
 ## 2.0.0
 
 - **One .exe.** iPhone Sync is now a single `iPhone-Sync.exe` (built on GitHub Actions and attached to each release). No Python, no scripts.

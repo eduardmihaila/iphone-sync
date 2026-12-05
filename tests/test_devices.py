@@ -235,3 +235,36 @@ def test_forget_removes_pairing_name_and_caches(tmp_path, monkeypatch):
     assert not (home / "remote_AAA.plist").exists() and (home / "remote_BBB.plist").exists()
     assert list(config.load()["devices"]) == ["BBB"]
     assert not (config_dir() / "library" / "AAA").exists() and c.prefer is None
+
+
+# ---------------------------------------------------------------- first-run checklist (step 1: Apple Devices)
+def _windows_pc(monkeypatch, *, service_up=False, state="missing", appx=False, winget=True):
+    from iphone_sync import device
+
+    monkeypatch.setattr(device.os, "name", "nt")
+    monkeypatch.setattr(device, "usbmux_available", lambda: service_up)
+    monkeypatch.setattr(device, "service_state", lambda: state)
+    monkeypatch.setattr(device, "_apple_devices_installed", lambda: appx)
+    monkeypatch.setattr(device.shutil, "which", lambda name: "winget.exe" if winget else None)
+    return device
+
+
+def test_setup_missing_apple_devices(monkeypatch):
+    st = _windows_pc(monkeypatch).setup_status()
+    assert st == {"windows": True, "apple_devices": False, "service": False, "winget": True}
+
+
+def test_setup_installed_but_service_not_running(monkeypatch):
+    st = _windows_pc(monkeypatch, state="stopped").setup_status()
+    assert st["apple_devices"] and not st["service"]
+
+
+def test_setup_ready_when_service_answers(monkeypatch):
+    st = _windows_pc(monkeypatch, service_up=True).setup_status()
+    assert st["apple_devices"] and st["service"]
+
+
+def test_install_without_winget_points_to_the_store(monkeypatch):
+    device = _windows_pc(monkeypatch, winget=False)
+    ok, message, _ = device.install_apple_devices()
+    assert not ok and device.APPLE_DEVICES_URL in message
